@@ -86,6 +86,7 @@ public sealed class ConfigBackupService(
 
         db.SnapshotItems.AddRange(items);
         db.SnapshotIssues.AddRange(issues);
+        foreach (var i in issues) Telemetry.MbrMetrics.SnapshotIssue(tenant.Id, i.ResourceType, i.Severity);
         snapshot.ItemCount = items.Count;
         snapshot.TotalBytes = items.Sum(x => x.Size);
         snapshot.ErrorCount = issues.Count(x => x.Severity == nameof(IssueSeverity.Error));

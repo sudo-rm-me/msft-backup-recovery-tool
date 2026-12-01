@@ -232,6 +232,12 @@ variable "notification_webhooks" {
   sensitive   = true
 }
 
+variable "application_insights" {
+  description = "Send the app's metrics (jobs, throttling, snapshot gaps) to an Application Insights resource on the Log Analytics workspace."
+  type        = bool
+  default     = true
+}
+
 variable "partner_tenant_id" {
   description = "Your own tenant ID, to import customers from GDAP relationships (docs/setup.md)."
   type        = string

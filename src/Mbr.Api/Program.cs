@@ -7,6 +7,9 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.Identity.Web;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
+using Azure.Monitor.OpenTelemetry.Exporter;
 
 // When launched from another folder (e.g. `dotnet run --project src/Mbr.Api`), serve config and the UI from the build output.
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -24,6 +27,25 @@ if (demo)
     Mbr.Infrastructure.Demo.DemoMode.AddMbrDemo(builder.Services);
 }
 builder.Services.AddMbrWorker(); // every replica runs jobs; they share the queue through leases
+
+// Metrics (no traces: request URLs to Microsoft APIs contain user and object IDs). Exported only when a destination is
+// configured: OTEL_EXPORTER_OTLP_ENDPOINT for any OpenTelemetry collector, APPLICATIONINSIGHTS_CONNECTION_STRING for Azure Monitor.
+var otlp = !string.IsNullOrEmpty(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]);
+var appInsights = builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"];
+if (otlp || !string.IsNullOrEmpty(appInsights))
+{
+    builder.Services.AddOpenTelemetry()
+        .ConfigureResource(r => r.AddService("mbr", serviceInstanceId: Environment.MachineName))
+        .WithMetrics(m =>
+        {
+            m.AddMeter(Mbr.Infrastructure.Telemetry.MbrMetrics.MeterName)
+                .AddAspNetCoreInstrumentation()
+                .AddHttpClientInstrumentation()
+                .AddRuntimeInstrumentation();
+            if (otlp) m.AddOtlpExporter();
+            if (!string.IsNullOrEmpty(appInsights)) m.AddAzureMonitorMetricExporter(o => o.ConnectionString = appInsights);
+        });
+}
 
 builder.Services.Configure<AuthSettings>(builder.Configuration.GetSection("Auth"));
 var authSettings = builder.Configuration.GetSection("Auth").Get<AuthSettings>() ?? new AuthSettings();

@@ -47,6 +47,17 @@ resource "azurerm_log_analytics_workspace" "main" {
   tags                = local.tags
 }
 
+# Metrics from the app (jobs, throttling, snapshot gaps, HTTP and runtime), stored in the Log Analytics workspace.
+resource "azurerm_application_insights" "main" {
+  count               = var.application_insights ? 1 : 0
+  name                = "appi-${local.base}"
+  resource_group_name = local.resource_group_name
+  location            = local.location
+  workspace_id        = azurerm_log_analytics_workspace.main.id
+  application_type    = "web"
+  tags                = local.tags
+}
+
 resource "azurerm_user_assigned_identity" "app" {
   name                = "id-${local.base}"
   resource_group_name = local.resource_group_name
