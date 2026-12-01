@@ -104,3 +104,8 @@ output "aws_role_permissions_policy" {
 output "next_steps" {
   value = var.aws_role_arn == "" ? "Create the IAM identity provider and role from the aws_* outputs (docs/setup.md, \"S3 access\"), then apply again with -var aws_role_arn=<role ARN>." : "Open ${local.public_url} and sign in. Then add customer tenants (Tenants > Add tenant) and send their admins the consent links."
 }
+
+output "application_insights_name" {
+  description = "Application Insights resource with the app's metrics (empty when application_insights is false)."
+  value       = var.application_insights ? azurerm_application_insights.main[0].name : ""
+}

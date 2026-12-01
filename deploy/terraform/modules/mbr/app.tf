@@ -115,6 +115,14 @@ resource "azurerm_container_app" "main" {
   }
 
   dynamic "secret" {
+    for_each = var.application_insights ? [1] : []
+    content {
+      name  = "appinsights-connection-string"
+      value = azurerm_application_insights.main[0].connection_string
+    }
+  }
+
+  dynamic "secret" {
     for_each = range(local.webhooks)
     content {
       name  = "webhook-${secret.value}"
@@ -157,6 +165,14 @@ resource "azurerm_container_app" "main" {
         content {
           name  = env.key
           value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.application_insights ? [1] : []
+        content {
+          name        = "APPLICATIONINSIGHTS_CONNECTION_STRING"
+          secret_name = "appinsights-connection-string"
         }
       }
 

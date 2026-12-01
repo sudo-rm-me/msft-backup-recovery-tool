@@ -61,3 +61,7 @@ output "aws_role_permissions_policy" {
 output "next_steps" {
   value = module.mbr.next_steps
 }
+
+output "application_insights_name" {
+  value = module.mbr.application_insights_name
+}

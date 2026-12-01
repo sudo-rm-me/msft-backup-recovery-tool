@@ -37,5 +37,6 @@ module "mbr" {
   certificate_validity_months    = var.certificate_validity_months
   notification_webhooks          = var.notification_webhooks
   partner_tenant_id              = var.partner_tenant_id
+  application_insights           = var.application_insights
   tags                           = var.tags
 }

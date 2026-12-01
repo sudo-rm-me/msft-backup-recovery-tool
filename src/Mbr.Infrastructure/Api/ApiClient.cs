@@ -84,12 +84,12 @@ public sealed class ApiClientFactory(IHttpClientFactory http, ITokenProvider tok
         var limit = Math.Max(1, options.Value.Worker.MaxRequestsPerTenant);
         var gate = TenantGates.GetOrAdd($"{directoryId}|{limit}", _ => new SemaphoreSlim(limit));
         return new ApiClient(http.CreateClient("mbr-api"), kind, endpoints.BaseFor(kind),
-            ct => tokens.GetTokenAsync(directoryId, role, endpoints.ScopeFor(kind), ct), gate, logs.CreateLogger<ApiClient>());
+            ct => tokens.GetTokenAsync(directoryId, role, endpoints.ScopeFor(kind), ct), gate, logs.CreateLogger<ApiClient>(), directoryId);
     }
 }
 
 public sealed class ApiClient(HttpClient http, ApiKind kind, string baseUrl, Func<CancellationToken, Task<string>> getToken,
-    SemaphoreSlim gate, ILogger log) : IApiClient
+    SemaphoreSlim gate, ILogger log, string? directoryId = null) : IApiClient
 {
     private const int MaxAttempts = 8;
     public ApiKind Kind => kind;
@@ -189,6 +189,7 @@ public sealed class ApiClient(HttpClient http, ApiKind kind, string baseUrl, Fun
                 wait = RetryAfter(resp) ?? Backoff(attempt);
                 log.LogInformation("{Status} from {Url}; retrying in {Wait}s (attempt {Attempt})",
                     (int)resp.StatusCode, req.RequestUri, wait.Value.TotalSeconds, attempt);
+                Telemetry.MbrMetrics.ApiRetry(kind, directoryId, ((int)resp.StatusCode).ToString(), wait.Value);
                 resp.Dispose();
             }
             catch (HttpRequestException e) when (attempt < MaxAttempts)
@@ -196,6 +197,7 @@ public sealed class ApiClient(HttpClient http, ApiKind kind, string baseUrl, Fun
                 resp?.Dispose();
                 wait = Backoff(attempt);
                 log.LogInformation(e, "Network error; retrying in {Wait}s", wait.Value.TotalSeconds);
+                Telemetry.MbrMetrics.ApiRetry(kind, directoryId, "network", wait.Value);
             }
             finally { gate.Release(); }
             await Delay(wait!.Value, ct);

@@ -353,6 +353,20 @@ to a new location or in place. It complements this tool's item-level backups and
 
 - **Logs:** Log Analytics (`ContainerAppConsoleLogs_CL`), or `az containerapp logs show -n mbr -g rg-mbr --follow`.
 - **Health:** `/healthz` (the app is up and its database answers); Container Apps restarts replicas that fail it.
+- **Metrics:** with `application_insights = true` (the default) the app sends OpenTelemetry metrics to Application Insights
+  (`application_insights_name` output; Metrics → namespace *azure.applicationinsights* / custom metrics). Elsewhere, set
+  `OTEL_EXPORTER_OTLP_ENDPOINT` to send them to any OpenTelemetry collector. No traces are sent, and tags carry IDs only.
+
+  | Metric | Tags | Use it to see |
+  |---|---|---|
+  | `mbr.jobs.completed` | `job.type`, `job.status`, `mbr.tenant` | Failed or partial backups per tenant |
+  | `mbr.jobs.duration` (s) | same | Which tenants' backups are getting slower |
+  | `mbr.jobs.retries` | `job.type`, `mbr.tenant` | Attempts that failed and were queued again |
+  | `mbr.api.retries` | `mbr.api` (Graph/Arm), `mbr.directory`, `mbr.reason` (429, 503, network…) | Throttling, per customer directory |
+  | `mbr.api.retry_wait` (s) | same | Time lost waiting for Retry-After or backoff |
+  | `mbr.snapshot.issues` | `mbr.tenant`, `mbr.resource_type`, `mbr.severity` | What snapshots could not capture |
+
+  Plus the standard ASP.NET Core, HttpClient and .NET runtime metrics.
 - **Certificate renewal:** the app certificates are valid for `certificate_validity_months` (Key Vault emails its contacts 30
   days before expiry). To renew both, increase `certificate_generation` by one and apply. Terraform creates new certificates in
   Key Vault, registers them on the apps and rolls out a revision that uses them, then removes the old ones.

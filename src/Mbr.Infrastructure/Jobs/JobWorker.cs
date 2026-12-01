@@ -155,6 +155,7 @@ public sealed class JobWorker(IServiceScopeFactory scopes, IOptions<MbrOptions> 
         JobStatus status;
         string? error = null;
         JsonNode? result = null;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
             if (handler is null) throw new InvalidOperationException($"No handler for job type '{job.Type}'.");
@@ -206,6 +207,7 @@ public sealed class JobWorker(IServiceScopeFactory scopes, IOptions<MbrOptions> 
             try { await fdb.SaveChangesAsync(CancellationToken.None); break; }
             catch (DbUpdateConcurrencyException) when (i < 5) { /* lease renewal raced us; retry */ }
         }
+        Telemetry.MbrMetrics.JobAttempt(job.Type, job.TenantId, status, System.Diagnostics.Stopwatch.GetElapsedTime(started), retry);
         if (retry) await SafeLog(context, JobLogLevel.Warning, $"Will retry after {row.NotBefore:u}");
 
         if (!retry && status is JobStatus.Failed or JobStatus.PartiallySucceeded)
