@@ -228,6 +228,43 @@ public class FileBackupTests
     }
 
     [Fact]
+    public async Task Retention_keeps_the_version_that_was_current_at_a_month_start()
+    {
+        var w = await SetUpAsync();
+        using var app = w.App;
+        await BackupAsync(w);
+        w.Drive.PutFile("/notes.txt", "second version");
+        await BackupAsync(w);
+        w.Drive.PutFile("/notes.txt", "third version");
+        await BackupAsync(w);
+
+        // v1: 5 Sep → 20 Sep, v2: 20 Sep → 10 Oct (current on 1 Oct), v3: current.
+        app.Db(db =>
+        {
+            var v = db.DataItemVersions.Where(x => x.Name == "notes.txt").OrderBy(x => x.Id).ToList();
+            (v[0].CapturedAt, v[0].SupersededAt) = (DateTimeOffset.Parse("2026-09-05Z"), DateTimeOffset.Parse("2026-09-20Z"));
+            (v[1].CapturedAt, v[1].SupersededAt) = (DateTimeOffset.Parse("2026-09-20Z"), DateTimeOffset.Parse("2026-10-10Z"));
+            v[2].CapturedAt = DateTimeOffset.Parse("2026-10-10Z");
+            db.SaveChanges();
+            return 0;
+        });
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Mbr.Infrastructure.Data.MbrDbContext>();
+            var settings = await db.TenantSettings.FindAsync(w.Tenant.Id);
+            if (settings is null) db.TenantSettings.Add(settings = new Mbr.Core.Model.TenantSettings { TenantId = w.Tenant.Id });
+            (settings.DataRetentionDays, settings.MonthlyKeepMonths) = (30, 12);
+            await db.SaveChangesAsync();
+            var result = await scope.ServiceProvider.GetRequiredService<RetentionService>()
+                .RunAsync(db.Tenants.Single(t => t.Id == w.Tenant.Id), null, CancellationToken.None, DateTimeOffset.Parse("2026-12-15Z"));
+            Assert.Equal(1, result.DataVersionsPruned);
+        }
+        var left = app.Db(db => db.DataItemVersions.Where(x => x.Name == "notes.txt").OrderBy(x => x.CapturedAt).Select(x => x.CapturedAt).ToList());
+        Assert.Equal([DateTimeOffset.Parse("2026-09-20Z"), DateTimeOffset.Parse("2026-10-10Z")], left);
+    }
+
+    [Fact]
     public async Task SharePoint_sites_are_discovered_with_all_their_libraries()
     {
         using var app = new TestApp();

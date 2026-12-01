@@ -216,6 +216,11 @@ public class TenantSettings
     public int ConfigKeepMinimum { get; set; } = 7;
     /// <summary>File/mail versions that changed or were deleted are kept this long.</summary>
     public int DataRetentionDays { get; set; } = 30;
+    /// <summary>
+    /// Beyond the daily retention, keep the state at the start of each month for this many months (0 turns it off):
+    /// the newest config snapshot taken before the 1st, and every data version that was current on the 1st.
+    /// </summary>
+    public int MonthlyKeepMonths { get; set; } = 12;
     /// <summary>Alert when a backup detects configuration changes compared with the baseline.</summary>
     public bool DriftAlerts { get; set; } = true;
     /// <summary>Restores must be approved by a second operator before they are applied.</summary>

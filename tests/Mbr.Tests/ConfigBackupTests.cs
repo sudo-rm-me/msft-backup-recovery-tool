@@ -206,4 +206,39 @@ public class ConfigBackupTests
         var r = await scope.ServiceProvider.GetRequiredService<RetentionService>().RunAsync(app.Db(db => db.Tenants.Single()), null, CancellationToken.None, DateTimeOffset.UtcNow.AddDays(5));
         Assert.Equal(0, r.SnapshotsDeleted);
     }
+
+    [Fact]
+    public async Task Retention_keeps_one_snapshot_per_month_as_a_monthly_copy()
+    {
+        using var app = new TestApp();
+        var client = app.CreateClient();
+        var tenant = await app.AddTenantAsync();
+        FakeTenantData.Seed(app.Graph);
+        (await client.PutAsJsonAsync($"/api/tenants/{tenant.Id}/settings", new { configRetentionDays = 1, configKeepMinimum = 1, dataRetentionDays = 30, driftAlerts = false, monthlyKeepMonths = 2 })).EnsureSuccessStatusCode();
+        for (var i = 0; i < 4; i++) await app.RunJobAsync(client, "backup.config", tenant.Id, new { workloads = new[] { "intune" } });
+
+        // Taken on 10 Sep, 20 Sep, 10 Oct and 10 Nov; retention runs on 15 Nov keeping 2 months (start of Nov and of Oct).
+        var dates = new[] { "2026-09-10", "2026-09-20", "2026-10-10", "2026-11-10" }.Select(d => DateTimeOffset.Parse(d + "T12:00:00Z")).ToArray();
+        app.Db(db =>
+        {
+            var all = db.Snapshots.OrderBy(s => s.CreatedAt).ToList();
+            for (var i = 0; i < all.Count; i++) all[i].CreatedAt = dates[i];
+            db.SaveChanges();
+            return 0;
+        });
+
+        using var scope = app.Services.CreateScope();
+        var r = await scope.ServiceProvider.GetRequiredService<RetentionService>()
+            .RunAsync(app.Db(db => db.Tenants.Single()), null, CancellationToken.None, DateTimeOffset.Parse("2026-11-15T00:00:00Z"));
+        Assert.Equal(1, r.SnapshotsDeleted); // 10 Sep: neither the newest, nor the last one before 1 Oct or 1 Nov
+        Assert.Equal([dates[1], dates[2], dates[3]], app.Db(db => db.Snapshots.OrderBy(s => s.CreatedAt).Select(s => s.CreatedAt).ToList()));
+    }
+
+    [Theory]
+    [InlineData("2026-11-15T10:00:00Z", 3, new[] { "2026-11-01", "2026-10-01", "2026-09-01" })]
+    [InlineData("2026-01-01T00:00:00Z", 2, new[] { "2026-01-01", "2025-12-01" })]
+    [InlineData("2026-03-31T23:59:00-05:00", 1, new[] { "2026-04-01" })]
+    [InlineData("2026-03-10T00:00:00Z", 0, new string[0])]
+    public void Month_starts_are_counted_back_from_now_in_utc(string now, int count, string[] expected) =>
+        Assert.Equal(expected.Select(d => DateTimeOffset.Parse(d + "T00:00:00Z")), RetentionService.MonthStarts(DateTimeOffset.Parse(now), count));
 }

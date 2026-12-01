@@ -96,7 +96,7 @@ function RunBackupDialog({ open, onClose, tenantId }: { open: boolean; onClose: 
 function RetentionPanel({ tenantId }: { tenantId: string }) {
   const qc = useQueryClient()
   const isAdmin = useHasRole(tenantId, 'Admin')
-  type S = { configRetentionDays: number; configKeepMinimum: number; dataRetentionDays: number; driftAlerts: boolean; requireRestoreApproval: boolean }
+  type S = { configRetentionDays: number; configKeepMinimum: number; dataRetentionDays: number; monthlyKeepMonths: number; driftAlerts: boolean; requireRestoreApproval: boolean }
   const q = useQuery({ queryKey: ['tenantSettings', tenantId], queryFn: () => api<S>(`/api/tenants/${tenantId}/settings`) })
   const [s, setS] = useState<S | null>(null)
   useEffect(() => { if (q.data) setS(q.data) }, [q.data])
@@ -114,12 +114,13 @@ function RetentionPanel({ tenantId }: { tenantId: string }) {
         <Field label="Keep config snapshots (days)"><SpinButton disabled={!isAdmin} min={1} value={s.configRetentionDays} onChange={(_, d) => setS({ ...s, configRetentionDays: d.value ?? Number(d.displayValue) })} /></Field>
         <Field label="Always keep newest"><SpinButton disabled={!isAdmin} min={1} value={s.configKeepMinimum} onChange={(_, d) => setS({ ...s, configKeepMinimum: d.value ?? Number(d.displayValue) })} /></Field>
         <Field label="Keep changed/deleted data (days)"><SpinButton disabled={!isAdmin} min={1} value={s.dataRetentionDays} onChange={(_, d) => setS({ ...s, dataRetentionDays: d.value ?? Number(d.displayValue) })} /></Field>
+        <Field label="Monthly copies (months)" hint="0 turns them off"><SpinButton disabled={!isAdmin} min={0} max={120} value={s.monthlyKeepMonths} onChange={(_, d) => setS({ ...s, monthlyKeepMonths: d.value ?? Number(d.displayValue) })} /></Field>
         <Switch disabled={!isAdmin} label="Drift alerts" checked={s.driftAlerts} onChange={(_, d) => setS({ ...s, driftAlerts: d.checked })} />
         <Switch disabled={!isAdmin} label="Restores need a second approver" checked={s.requireRestoreApproval} onChange={(_, d) => setS({ ...s, requireRestoreApproval: d.checked })} />
         {isAdmin && <Button disabled={!dirty || save.isPending} onClick={() => save.mutate()}>Save</Button>}
       </div>
       <Text size={200} style={{ display: 'block', marginTop: 8, color: tokens.colorNeutralForeground3 }}>
-        Retention runs daily. Baseline snapshots are never pruned. With S3 Object Lock, objects are deleted after their lock expires.
+        Retention runs daily. Baseline snapshots are never pruned, and the state at the start of each month is kept as a monthly copy. With S3 Object Lock, objects are deleted after their lock expires.
       </Text>
     </Panel>
   )

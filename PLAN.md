@@ -235,8 +235,11 @@ shows them. The backup app only reads; the restore app holds the write permissio
 1. **Hosting**: each operator self-hosts in their own Azure subscription, on Azure Container Apps, deployed with Terraform.
 2. **Job queue**: a built-in DB queue rather than Hangfire, whose SQLite support is community-maintained.
 3. **Backups outside Microsoft's cloud**: Amazon S3 through federation, with no AWS keys.
-
-## Open questions
-
-1. **Retention defaults**: for example, daily config snapshots kept for 90 days; data versions kept for 30 days plus monthly copies for 1 year.
-2. **Licensing posture for data backup**: how to handle Graph APIs that are metered or protected (some mailbox export APIs).
+4. **Retention defaults** (per tenant, changeable under Backups → Retention or `mbr backup retention`): config snapshots
+   are kept for 90 days, with the newest 7 always kept; changed or deleted file and mail versions are kept for 30 days.
+   On top of that, the state at the start of each month is kept for 12 months (the newest snapshot taken before the 1st,
+   and every data version that was current on the 1st). Baselines are never pruned.
+5. **Metered and protected APIs**: MBR calls none. Mail, files and configuration use standard Graph, ARM and PowerShell
+   APIs, and Teams messages (protected, metered) were removed from scope. The only paid service it touches is
+   Microsoft 365 Backup, which the tenant must enable and pay for itself in the Microsoft 365 admin center: MBR only
+   reads its policies and starts restores, and never turns it on.

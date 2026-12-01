@@ -38,7 +38,12 @@ public sealed class RetentionService(MbrDbContext db, ITenantContentStore conten
         var snapshots = await db.Snapshots.Where(s => s.TenantId == tenant.Id && s.Status != SnapshotStatus.Running)
             .OrderByDescending(s => s.CreatedAt).ToListAsync(ct);
         var cutoff = at.AddDays(-settings.ConfigRetentionDays);
-        var expired = snapshots.Skip(Math.Max(0, settings.ConfigKeepMinimum)).Where(s => !s.IsBaseline && s.CreatedAt < cutoff).ToList();
+        var months = MonthStarts(at, settings.MonthlyKeepMonths);
+        // Monthly copies: the newest usable snapshot taken before each of the last N month starts.
+        var monthly = months.Select(m => snapshots.FirstOrDefault(s => s.Status != SnapshotStatus.Failed && s.CreatedAt < m)?.Id)
+            .Where(id => id != null).ToHashSet();
+        var expired = snapshots.Skip(Math.Max(0, settings.ConfigKeepMinimum))
+            .Where(s => !s.IsBaseline && s.CreatedAt < cutoff && !monthly.Contains(s.Id)).ToList();
         foreach (var s in expired) await DeleteSnapshotAsync(tenant, s, ct);
         if (job != null && expired.Count > 0) await job.InfoAsync($"Pruned {expired.Count} snapshot(s) older than {settings.ConfigRetentionDays} days");
 
@@ -72,6 +77,14 @@ public sealed class RetentionService(MbrDbContext db, ITenantContentStore conten
             if (failures > 0) await job.WarnAsync($"{failures} object(s) could not be deleted yet (S3 Object Lock); they'll be retried");
         }
         return new Result(expired.Count, deleted, freed, failures, pruned);
+    }
+
+    /// <summary>The first instant (UTC) of each of the last <paramref name="count"/> months, newest first, not after <paramref name="now"/>.</summary>
+    public static IReadOnlyList<DateTimeOffset> MonthStarts(DateTimeOffset now, int count)
+    {
+        var utc = now.ToUniversalTime();
+        var first = new DateTimeOffset(utc.Year, utc.Month, 1, 0, 0, 0, TimeSpan.Zero);
+        return Enumerable.Range(0, Math.Max(0, count)).Select(i => first.AddMonths(-i)).ToList();
     }
 
     public async Task DeleteSnapshotAsync(Tenant tenant, Snapshot s, CancellationToken ct)

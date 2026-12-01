@@ -26,6 +26,7 @@ public static partial class FeatureCommands
         var keep = new Option<int?>("--keep-min");
         var dataDays = new Option<int?>("--data-days");
         var drift = new Option<bool?>("--drift-alerts");
+        var monthly = new Option<int?>("--monthly-months") { Description = "Keep the state at each month start for this many months (0 = off)" };
 
         return Group("backup", "Run backups and manage retention",
             Cmd("run", "Back up configuration now", async (pr, ct) =>
@@ -52,11 +53,12 @@ public static partial class FeatureCommands
                 if (pr.GetValue(keep) is { } k) s["configKeepMinimum"] = k;
                 if (pr.GetValue(dataDays) is { } dd) s["dataRetentionDays"] = dd;
                 if (pr.GetValue(drift) is { } dr) s["driftAlerts"] = dr;
-                if (pr.GetValue(days) != null || pr.GetValue(keep) != null || pr.GetValue(dataDays) != null || pr.GetValue(drift) != null)
+                if (pr.GetValue(monthly) is { } mm) s["monthlyKeepMonths"] = mm;
+                if (pr.GetValue(days) != null || pr.GetValue(keep) != null || pr.GetValue(dataDays) != null || pr.GetValue(drift) != null || pr.GetValue(monthly) != null)
                     s = (await c.SendAsync(HttpMethod.Put, $"api/tenants/{tid}/settings", s, ct))!.AsObject();
                 PrintObject(pr, s, ("Config snapshots (days)", "configRetentionDays"), ("Always keep newest", "configKeepMinimum"),
-                    ("Changed/deleted data (days)", "dataRetentionDays"), ("Drift alerts", "driftAlerts"));
-            }, t, days, keep, dataDays, drift));
+                    ("Changed/deleted data (days)", "dataRetentionDays"), ("Monthly copies (months)", "monthlyKeepMonths"), ("Drift alerts", "driftAlerts"));
+            }, t, days, keep, dataDays, drift, monthly));
     }
 
     private static Command Snapshot()
