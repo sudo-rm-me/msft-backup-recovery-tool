@@ -15,6 +15,7 @@ interface TenantProtection {
   workloads: { workload: string; items: number; lastCapturedAt?: string }[]; workloadsNeverBackedUp: string[]
   dataSources: number; dataSourcesProtected: number; dataSourcesFailing: number; oldestDataBackupAt?: string; dataBytes: number
   failedJobs7Days: number; restores30Days: number; nextScheduledBackupAt?: string; problems: string[]
+  lastRestoreDrillAt?: string; lastRestoreDrillStatus?: string
 }
 interface Report { generatedAt: string; summary: { tenants: number; healthy: number; atRisk: number; unprotected: number }; tenants: TenantProtection[] }
 interface Workers {
@@ -64,7 +65,7 @@ export function ReportsPage() {
             <Table size="small">
               <TableHeader><TableRow>
                 <TableHeaderCell>Tenant</TableHeaderCell><TableHeaderCell>Health</TableHeaderCell><TableHeaderCell>Last config backup</TableHeaderCell>
-                <TableHeaderCell>Workloads</TableHeaderCell><TableHeaderCell>Data sources</TableHeaderCell><TableHeaderCell>Next backup</TableHeaderCell>
+                <TableHeaderCell>Workloads</TableHeaderCell><TableHeaderCell>Data sources</TableHeaderCell><TableHeaderCell>Next backup</TableHeaderCell><TableHeaderCell>Restore drill</TableHeaderCell>
                 <TableHeaderCell>Needs attention</TableHeaderCell>
               </TableRow></TableHeader>
               <TableBody>
@@ -96,6 +97,16 @@ export function ReportsPage() {
                       )}
                     </TableCell>
                     <TableCell>{fmtDate(t.nextScheduledBackupAt) || '—'}</TableCell>
+                    <TableCell>
+                      {!t.lastRestoreDrillAt ? <Text size={200}>Never</Text> : (
+                        <>
+                          <div>{fmtDate(t.lastRestoreDrillAt)}</div>
+                          <Text size={200} style={{ color: t.lastRestoreDrillStatus === 'Succeeded' ? tokens.colorNeutralForeground3 : tokens.colorPaletteRedForeground1 }}>
+                            {t.lastRestoreDrillStatus === 'Succeeded' ? 'Passed' : 'Found problems'}
+                          </Text>
+                        </>
+                      )}
+                    </TableCell>
                     <TableCell>
                       {t.problems.length === 0 ? <Text size={200}>—</Text> : (
                         <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12 }}>{t.problems.map(p => <li key={p}>{p}</li>)}</ul>

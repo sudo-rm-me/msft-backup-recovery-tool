@@ -26,6 +26,7 @@ public static class FeatureRegistration
         services.AddScoped<IReferencedHashSource, SnapshotHashSource>();
         services.AddScoped<IJobHandler, ConfigBackupJob>();
         services.AddScoped<IJobHandler, RetentionJob>();
+        services.AddScoped<IJobHandler, RestoreDrillJob>();
 
         // Diff and drift
         services.AddScoped<DiffService>();

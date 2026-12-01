@@ -13,7 +13,8 @@ public record TenantProtection(
     DateTimeOffset? LastConfigBackupAt, string? LastConfigBackupStatus, int LastConfigItems, int LastConfigWarnings, int LastConfigErrors,
     IReadOnlyList<WorkloadProtection> Workloads, IReadOnlyList<string> WorkloadsNeverBackedUp,
     int DataSources, int DataSourcesProtected, int DataSourcesFailing, DateTimeOffset? OldestDataBackupAt, long DataBytes,
-    int FailedJobs7Days, int Restores30Days, DateTimeOffset? NextScheduledBackupAt, string Health, IReadOnlyList<string> Problems);
+    int FailedJobs7Days, int Restores30Days, DateTimeOffset? NextScheduledBackupAt, string Health, IReadOnlyList<string> Problems,
+    DateTimeOffset? LastRestoreDrillAt = null, string? LastRestoreDrillStatus = null);
 
 /// <summary>
 /// Protection status per tenant: what was backed up when, what's failing, and what isn't covered at all. Used by the
@@ -37,6 +38,11 @@ public sealed class ProtectionReport(MbrDbContext db)
         var monthAgo = now.AddDays(-30);
         var restores = (await db.RestorePlans.AsNoTracking().Where(p => tenantIds.Contains(p.TenantId) && p.AppliedAt >= monthAgo)
             .Select(p => p.TenantId).ToListAsync(ct)).GroupBy(t => t).ToDictionary(g => g.Key, g => g.Count());
+        // Latest finished restore drill per tenant ("drill.restore" jobs).
+        var drills = (await db.Jobs.AsNoTracking().Where(j => j.TenantId != null && tenantIds.Contains(j.TenantId.Value) &&
+                                                          j.Type == Backup.RestoreDrillJob.JobType && j.CompletedAt != null)
+                .Select(j => new { TenantId = j.TenantId!.Value, j.CompletedAt, j.Status }).ToListAsync(ct))
+            .GroupBy(j => j.TenantId).ToDictionary(g => g.Key, g => g.OrderByDescending(j => j.CompletedAt).First());
         var schedules = await db.Schedules.AsNoTracking().Where(s => tenantIds.Contains(s.TenantId) && s.Enabled && s.JobType == "backup.config").ToListAsync(ct);
 
         // Items per workload in each tenant's latest completed snapshot that included that workload.
@@ -73,6 +79,8 @@ public sealed class ProtectionReport(MbrDbContext db)
             if (failing > 0) problems.Add($"{failing} data source(s) failed their last backup.");
             var unbacked = protectedSources.Count(s => s.LastBackupAt is null);
             if (unbacked > 0) problems.Add($"{unbacked} protected data source(s) haven't been backed up yet.");
+            var drill = drills.GetValueOrDefault(t.Id);
+            if (drill != null && drill.Status != JobStatus.Succeeded) problems.Add($"The last restore drill ({drill.CompletedAt:yyyy-MM-dd}) found problems.");
             if (failed.GetValueOrDefault(t.Id) > 0) problems.Add($"{failed[t.Id]} job(s) failed in the last 7 days.");
             var health = last is null || last.Status == SnapshotStatus.Failed || t.Status != TenantStatus.Active ? "Unprotected"
                 : problems.Count > 0 ? "AtRisk" : "Healthy";
@@ -81,7 +89,8 @@ public sealed class ProtectionReport(MbrDbContext db)
                 last?.CreatedAt, last?.Status.ToString(), last?.ItemCount ?? 0, last?.WarningCount ?? 0, last?.ErrorCount ?? 0,
                 workloads, never, tSources.Count, protectedSources.Count, failing,
                 protectedSources.Where(s => s.LastBackupAt != null).Select(s => s.LastBackupAt).Min(), tSources.Sum(s => s.TotalBytes),
-                failed.GetValueOrDefault(t.Id), restores.GetValueOrDefault(t.Id), next, health, problems));
+                failed.GetValueOrDefault(t.Id), restores.GetValueOrDefault(t.Id), next, health, problems,
+                drill?.CompletedAt, drill?.Status.ToString()));
         }
         return result;
     }
@@ -90,7 +99,7 @@ public sealed class ProtectionReport(MbrDbContext db)
     {
         var sb = new StringBuilder();
         sb.AppendLine("Tenant,Health,Status,Last config backup (UTC),Last backup status,Items,Warnings,Errors,Workloads covered,Workloads not covered," +
-                      "Data sources,Protected,Failing,Oldest data backup (UTC),Data GB,Failed jobs (7d),Restores (30d),Next scheduled backup (UTC),Problems");
+                      "Data sources,Protected,Failing,Oldest data backup (UTC),Data GB,Failed jobs (7d),Restores (30d),Next scheduled backup (UTC),Last restore drill (UTC),Restore drill status,Problems");
         foreach (var r in rows)
             sb.AppendLine(string.Join(",", new object?[]
             {
@@ -98,7 +107,7 @@ public sealed class ProtectionReport(MbrDbContext db)
                 string.Join(" ", r.Workloads.Select(w => w.Workload)), string.Join(" ", r.WorkloadsNeverBackedUp),
                 r.DataSources, r.DataSourcesProtected, r.DataSourcesFailing, Date(r.OldestDataBackupAt),
                 (r.DataBytes / 1024d / 1024 / 1024).ToString("0.00", CultureInfo.InvariantCulture), r.FailedJobs7Days, r.Restores30Days,
-                Date(r.NextScheduledBackupAt), string.Join(" ", r.Problems),
+                Date(r.NextScheduledBackupAt), Date(r.LastRestoreDrillAt), r.LastRestoreDrillStatus, string.Join(" ", r.Problems),
             }.Select(Csv)));
         return sb.ToString();
     }
