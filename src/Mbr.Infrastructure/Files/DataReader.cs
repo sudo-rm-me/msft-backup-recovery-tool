@@ -98,10 +98,20 @@ public sealed class DataRetention(MbrDbContext db) : IRetentionParticipant
     public async Task<int> PruneAsync(Tenant tenant, TenantSettings settings, DateTimeOffset now, IJobContext? job, CancellationToken ct)
     {
         var cutoff = now.AddDays(-settings.DataRetentionDays);
-        var superseded = await db.DataItemVersions.Where(v => v.TenantId == tenant.Id && v.SupersededAt != null && v.SupersededAt < cutoff).ExecuteDeleteAsync(ct);
-        var deleted = await db.DataItemVersions.Where(v => v.TenantId == tenant.Id && v.SupersededAt == null && v.DeletedAt != null && v.DeletedAt < cutoff).ExecuteDeleteAsync(ct);
-        if (job != null && superseded + deleted > 0)
-            await job.InfoAsync($"Pruned {superseded} older file/message version(s) and {deleted} item(s) deleted more than {settings.DataRetentionDays} days ago");
-        return superseded + deleted;
+        // A version ends when it's superseded, or (for the current version of a deleted item) when the deletion was seen.
+        var candidates = await db.DataItemVersions.AsNoTracking()
+            .Where(v => v.TenantId == tenant.Id && ((v.SupersededAt != null && v.SupersededAt < cutoff) || (v.SupersededAt == null && v.DeletedAt != null && v.DeletedAt < cutoff)))
+            .Select(v => new { v.Id, v.CapturedAt, Ended = v.SupersededAt ?? v.DeletedAt })
+            .ToListAsync(ct);
+        // Monthly copies: keep every version that was current at one of the last N month starts.
+        var months = RetentionService.MonthStarts(now, settings.MonthlyKeepMonths);
+        var prune = candidates.Where(v => !months.Any(m => v.CapturedAt <= m && v.Ended > m)).Select(v => v.Id).ToList();
+        var total = 0;
+        foreach (var batch in prune.Chunk(500))
+            total += await db.DataItemVersions.Where(v => batch.Contains(v.Id)).ExecuteDeleteAsync(ct);
+        if (job != null && total > 0)
+            await job.InfoAsync($"Pruned {total} file/message version(s) changed or deleted more than {settings.DataRetentionDays} days ago"
+                + (candidates.Count > total ? $"; kept {candidates.Count - total} as monthly copies" : ""));
+        return total;
     }
 }

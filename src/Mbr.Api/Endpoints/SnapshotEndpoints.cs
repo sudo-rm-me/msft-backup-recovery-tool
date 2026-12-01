@@ -35,7 +35,7 @@ public static partial class ApiRoutes
     }
 
     public record SnapshotUpdate(string? Label, bool? IsBaseline);
-    public record TenantSettingsDto(int ConfigRetentionDays, int ConfigKeepMinimum, int DataRetentionDays, bool DriftAlerts, bool RequireRestoreApproval = false);
+    public record TenantSettingsDto(int ConfigRetentionDays, int ConfigKeepMinimum, int DataRetentionDays, bool DriftAlerts, bool RequireRestoreApproval = false, int MonthlyKeepMonths = 12);
 
     private static void MapCatalog(RouteGroupBuilder api)
     {
@@ -49,7 +49,7 @@ public static partial class ApiRoutes
         {
             await LoadTenantAsync(db, ops, id, TenantRole.Viewer, ct);
             var s = await db.TenantSettings.FindAsync([id], ct) ?? new TenantSettings { TenantId = id };
-            return new TenantSettingsDto(s.ConfigRetentionDays, s.ConfigKeepMinimum, s.DataRetentionDays, s.DriftAlerts, s.RequireRestoreApproval);
+            return new TenantSettingsDto(s.ConfigRetentionDays, s.ConfigKeepMinimum, s.DataRetentionDays, s.DriftAlerts, s.RequireRestoreApproval, s.MonthlyKeepMonths);
         });
 
         api.MapPut("/tenants/{id:guid}/settings", async (Guid id, TenantSettingsDto req, MbrDbContext db, OperatorContext ops, AuditLog audit, HttpContext ctx, CancellationToken ct) =>
@@ -57,6 +57,8 @@ public static partial class ApiRoutes
             await LoadTenantAsync(db, ops, id, TenantRole.Admin, ct);
             if (req.ConfigRetentionDays < 1 || req.DataRetentionDays < 1 || req.ConfigKeepMinimum < 1)
                 throw new ArgumentException("Retention values must be at least 1.");
+            if (req.MonthlyKeepMonths is < 0 or > 120)
+                throw new ArgumentException("Monthly copies must be kept for 0 to 120 months.");
             var s = await db.TenantSettings.FindAsync([id], ct);
             if (s is null) db.TenantSettings.Add(s = new TenantSettings { TenantId = id });
             s.ConfigRetentionDays = req.ConfigRetentionDays;
@@ -64,6 +66,7 @@ public static partial class ApiRoutes
             s.DataRetentionDays = req.DataRetentionDays;
             s.DriftAlerts = req.DriftAlerts;
             s.RequireRestoreApproval = req.RequireRestoreApproval;
+            s.MonthlyKeepMonths = req.MonthlyKeepMonths;
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync(ops.Name, "tenant.settings", id, null, req, Ip(ctx), ct);
             return req;

@@ -922,6 +922,9 @@ namespace Mbr.Infrastructure.Data.Migrations.Sqlite
                     b.Property<bool>("DriftAlerts")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("MonthlyKeepMonths")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("RequireRestoreApproval")
                         .HasColumnType("INTEGER");
 

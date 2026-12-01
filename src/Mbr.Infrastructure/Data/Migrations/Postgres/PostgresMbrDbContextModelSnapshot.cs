@@ -939,6 +939,9 @@ namespace Mbr.Infrastructure.Data.Migrations.Postgres
                     b.Property<bool>("DriftAlerts")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("MonthlyKeepMonths")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("RequireRestoreApproval")
                         .HasColumnType("boolean");
 
