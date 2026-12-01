@@ -15,6 +15,12 @@ public static partial class ApiRoutes
             var tenant = await LoadTenantAsync(db, ops, id, TenantRole.Viewer, ct);
             return await inventory.ResourceGroupsAsync(tenant, ct);
         });
+        // What Azure Backup protects (VM disks, databases, file shares: the data MBR leaves to it), checked live.
+        api.MapGet("/tenants/{id:guid}/azure/backup", async (Guid id, MbrDbContext db, OperatorContext ops, AzureBackupStatus status, CancellationToken ct) =>
+        {
+            var tenant = await LoadTenantAsync(db, ops, id, TenantRole.Viewer, ct);
+            return await status.GetAsync(tenant, ct);
+        });
         MapFeatureRoutesPhase7Plus(api);
     }
 

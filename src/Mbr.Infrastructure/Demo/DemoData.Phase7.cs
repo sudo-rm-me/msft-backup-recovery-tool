@@ -30,6 +30,7 @@ public static class DemoAzure
 
     public static void Seed(InMemoryGraph arm, string tenantId, string adminsGroupId, string userId, string opsGroupId)
     {
+        DemoAzureBackup.Seed(arm);
         arm.Add("subscriptions", new JsonObject { ["subscriptionId"] = ProdSubscription, ["displayName"] = "Contoso Production", ["state"] = "Enabled", ["tenantId"] = tenantId });
         arm.Add("subscriptions", new JsonObject { ["subscriptionId"] = DevSubscription, ["displayName"] = "Contoso Dev/Test", ["state"] = "Enabled", ["tenantId"] = tenantId });
 
@@ -219,4 +220,35 @@ public static class DemoAzure
                 ["createdOn"] = "2026-01-01T00:00:00Z", ["updatedOn"] = "2026-01-01T00:00:00Z",
             },
         });
+}
+
+/// <summary>Azure Backup as Resource Graph reports it: two protected VMs (one with a failed last backup) and one VM with no backup.</summary>
+public static partial class DemoAzureBackup
+{
+    public static void Seed(InMemoryGraph arm)
+    {
+        var sub = DemoAzure.ProdSubscription;
+        string vm(string name) => $"/subscriptions/{sub}/resourceGroups/rg-web-prod/providers/Microsoft.Compute/virtualMachines/{name}";
+        JsonObject item(string name, string status, double hoursAgo) => new()
+        {
+            ["id"] = $"/subscriptions/{sub}/resourceGroups/rg-backup/providers/Microsoft.RecoveryServices/vaults/rsv-contoso-prod/backupFabrics/Azure/protectionContainers/iaasvmcontainerv2;rg-web-prod;{name}/protectedItems/vm;iaasvmcontainerv2;rg-web-prod;{name}",
+            ["subscriptionId"] = sub,
+            ["properties"] = new JsonObject
+            {
+                ["friendlyName"] = name, ["workloadType"] = "VM", ["sourceResourceId"] = vm(name).ToLowerInvariant(), ["protectionState"] = "Protected",
+                ["lastBackupStatus"] = status, ["lastBackupTime"] = DateTimeOffset.UtcNow.AddHours(-hoursAgo).ToString("o"), ["policyName"] = "DailyPolicy-30d", ["healthStatus"] = "Passed",
+            },
+        };
+        arm.On(HttpMethod.Post, "/providers/Microsoft.ResourceGraph/resources", (_, body) =>
+        {
+            var query = JsonNode.Parse(body ?? "{}")?["query"]?.ToString() ?? "";
+            var data = query.StartsWith("recoveryservicesresources", StringComparison.OrdinalIgnoreCase)
+                ? new JsonArray(item("web-prod-01", "Completed", 5), item("web-prod-02", "Failed", 5))
+                : new JsonArray(
+                    new JsonObject { ["id"] = vm("web-prod-01"), ["name"] = "web-prod-01", ["subscriptionId"] = sub, ["resourceGroup"] = "rg-web-prod", ["location"] = "westeurope" },
+                    new JsonObject { ["id"] = vm("web-prod-02"), ["name"] = "web-prod-02", ["subscriptionId"] = sub, ["resourceGroup"] = "rg-web-prod", ["location"] = "westeurope" },
+                    new JsonObject { ["id"] = vm("jumpbox"), ["name"] = "jumpbox", ["subscriptionId"] = sub, ["resourceGroup"] = "rg-web-prod", ["location"] = "westeurope" });
+            return InMemoryGraph.Json(new JsonObject { ["data"] = data, ["totalRecords"] = data.Count });
+        });
+    }
 }

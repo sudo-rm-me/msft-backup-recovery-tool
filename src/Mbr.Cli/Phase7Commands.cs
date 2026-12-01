@@ -61,6 +61,24 @@ public static partial class FeatureCommands
                 if (WantsJson(pr)) PrintJson(detail); else PrintPlan(detail, false);
                 if (pr.GetValue(apply)) await ApplyPlanAsync(c, planId, pr.GetValue(yes), WantsJson(pr), ct);
                 else if (!WantsJson(pr)) Console.WriteLine($"\nReview, then run: mbr restore apply {planId}");
-            }, t, groups, subscription, apply, yes));
+            }, t, groups, subscription, apply, yes),
+
+            Cmd("backup", "Show what Azure Backup protects, failed or missed backups, and VMs with no backup", async (pr, ct) =>
+            {
+                var c = Client();
+                var tid = await c.ResolveTenantAsync(pr.GetValue(t), ct);
+                var r = (await c.GetAsync($"api/tenants/{tid}/azure/backup", ct))!;
+                if (WantsJson(pr)) { PrintJson(r); return; }
+                if (r["error"] is { } err) throw new CliException($"Couldn't read Azure Backup: {err}");
+                Print(pr, r["items"]!.AsArray(), ("Item", "name"), ("Type", "workloadType"), ("Vault", "vault"), ("Last backup", "lastBackupTime"),
+                    ("Status", "lastBackupStatus"), ("Attention", "reason"));
+                var vms = r["unprotectedVms"]!.AsArray();
+                if (vms.Count > 0)
+                {
+                    Console.WriteLine();
+                    Console.WriteLine($"{vms.Count} VM(s) without Azure Backup:");
+                    Print(pr, vms, ("VM", "name"), ("Resource group", "resourceGroup"), ("Subscription", "subscriptionId"));
+                }
+            }, t));
     }
 }
