@@ -77,10 +77,26 @@ public class OperatorContext(IHttpContextAccessor http, MbrDbContext db, IOption
             {
                 ObjectId = oid, UserPrincipalName = upn, DisplayName = Claim("name") ?? upn, IsGlobalAdmin = bootstrap,
             };
+            op.LastSeenAt = DateTimeOffset.UtcNow;
             db.Operators.Add(op);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return _operator = op;
+            }
+            catch (DbUpdateException) when (!ct.IsCancellationRequested)
+            {
+                // A first page load sends several requests at once, and another one created this operator first: use that one.
+                db.Entry(op).State = EntityState.Detached;
+                op = await db.Operators.Include(o => o.Roles).FirstOrDefaultAsync(o => o.ObjectId == oid, ct);
+                if (op is null) throw;
+            }
         }
-        if (op.LastSeenAt is null || op.LastSeenAt < DateTimeOffset.UtcNow.AddMinutes(-5)) op.LastSeenAt = DateTimeOffset.UtcNow;
-        await db.SaveChangesAsync(ct);
+        if (op.LastSeenAt is null || op.LastSeenAt < DateTimeOffset.UtcNow.AddMinutes(-5))
+        {
+            op.LastSeenAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+        }
         return _operator = op;
     }
 
