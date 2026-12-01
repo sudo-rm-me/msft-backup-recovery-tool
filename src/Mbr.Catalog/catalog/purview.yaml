@@ -93,3 +93,34 @@
   idProperty: Guid
   nameProperty: Name
   matchKeys: [Name]
+
+- type: purview.autoSensitivityLabelPolicy
+  workload: purview
+  displayName: Auto-labeling policies
+  api: ipps
+  listPath: AutoSensitivityLabelPolicy
+  idProperty: Guid
+  nameProperty: Name
+  matchKeys: [Name]
+  dependsOn: [purview.sensitivityLabel]
+  notes: Restored policies start in the mode they were captured in; a policy turned on again re-runs its simulation first.
+
+- type: purview.autoSensitivityLabelRule
+  workload: purview
+  displayName: Auto-labeling rules
+  api: ipps
+  listPath: AutoSensitivityLabelRule
+  idProperty: Guid
+  nameProperty: Name
+  matchKeys: [Name]
+  dependsOn: [purview.autoSensitivityLabelPolicy]
+  powerShell: { renames: { ParentPolicyName: Policy } }
+
+- type: purview.retentionEventType
+  workload: purview
+  displayName: Retention event types
+  api: ipps
+  listPath: ComplianceRetentionEventType
+  idProperty: Guid
+  nameProperty: Name
+  matchKeys: [Name]

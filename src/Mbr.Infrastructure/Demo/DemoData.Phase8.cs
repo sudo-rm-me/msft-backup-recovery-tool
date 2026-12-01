@@ -169,6 +169,17 @@ public static class DemoWorkloads
         });
         ps.Add("exo", "QuarantinePolicy", new JsonObject { ["Name"] = "AdminOnlyAccessPolicy", ["EndUserQuarantinePermissionsValue"] = 0, ["ESNEnabled"] = false });
 
+        // Messaging records management: a system tag (not captured), two tags and a policy linking them.
+        ps.Add("exo", "RetentionPolicyTag", new JsonObject { ["Name"] = "AsyncOperationNotification", ["Type"] = "All", ["SystemTag"] = true });
+        ps.Add("exo", "RetentionPolicyTag", new JsonObject { ["Name"] = "Deleted Items 30 days", ["Type"] = "DeletedItems", ["AgeLimitForRetention"] = "30.00:00:00", ["RetentionAction"] = "DeleteAndAllowRecovery", ["RetentionEnabled"] = true, ["SystemTag"] = false });
+        ps.Add("exo", "RetentionPolicyTag", new JsonObject { ["Name"] = "Archive after 2 years", ["Type"] = "All", ["AgeLimitForRetention"] = "730.00:00:00", ["RetentionAction"] = "MoveToArchive", ["RetentionEnabled"] = true, ["SystemTag"] = false });
+        ps.Add("exo", "RetentionPolicy", new JsonObject { ["Name"] = "Contoso MRM", ["IsDefault"] = false, ["IsDefaultArbitrationMailbox"] = false, ["RetentionPolicyTagLinks"] = new JsonArray("Deleted Items 30 days", "Archive after 2 years") });
+        ps.Add("exo", "RetentionPolicy", new JsonObject { ["Name"] = "ArbitrationMailbox", ["IsDefaultArbitrationMailbox"] = true, ["RetentionPolicyTagLinks"] = new JsonArray("AsyncOperationNotification") });
+        ps.Add("exo", "OrganizationRelationship", new JsonObject
+        {
+            ["Name"] = "Fabrikam", ["DomainNames"] = new JsonArray("fabrikam.com"), ["FreeBusyAccessEnabled"] = true, ["FreeBusyAccessLevel"] = "LimitedDetails", ["Enabled"] = true,
+        });
+
         // ---- Purview
         var confidential = ps.Add("ipps", "Label", new JsonObject
         {
@@ -205,6 +216,17 @@ public static class DemoWorkloads
         });
         ps.Add("ipps", "ProtectionAlert", new JsonObject { ["Name"] = "Elevation of Exchange admin privilege", ["IsSystemRule"] = true, ["Severity"] = "Low", ["NotifyUser"] = new JsonArray("TenantAdmins") });
         ps.Add("ipps", "ProtectionAlert", new JsonObject { ["Name"] = "Mass download by a single user", ["IsSystemRule"] = false, ["Severity"] = "High", ["Threshold"] = 500, ["NotifyUser"] = new JsonArray("secops@contoso-demo.com") });
+        ps.Add("ipps", "AutoSensitivityLabelPolicy", new JsonObject
+        {
+            ["Name"] = "Label card numbers in mail", ["ApplySensitivityLabel"] = "Confidential", ["Mode"] = "TestWithoutNotifications",
+            ["ExchangeLocation"] = new JsonArray(new JsonObject { ["Name"] = "All", ["DisplayName"] = "All" }),
+        });
+        ps.Add("ipps", "AutoSensitivityLabelRule", new JsonObject
+        {
+            ["Name"] = "Card numbers", ["ParentPolicyName"] = "Label card numbers in mail", ["Workload"] = "Exchange",
+            ["ContentContainsSensitiveInformation"] = new JsonArray(new JsonObject { ["name"] = "Credit Card Number", ["mincount"] = "1" }),
+        });
+        ps.Add("ipps", "ComplianceRetentionEventType", new JsonObject { ["Name"] = "Employee departure", ["Comment"] = "Starts retention when someone leaves" });
         _ = confidential;
 
         // ---- Teams policies
