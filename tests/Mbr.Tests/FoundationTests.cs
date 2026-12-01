@@ -349,4 +349,15 @@ public class DeploymentTests
         resp.EnsureSuccessStatusCode();
         Assert.Equal("ok", await resp.Content.ReadAsStringAsync());
     }
+
+    [Fact]
+    public async Task An_operators_first_requests_can_arrive_at_the_same_time()
+    {
+        // A new operator's first page load calls several endpoints at once; each one tries to create the operator.
+        using var app = new TestApp();
+        var client = app.CreateClient();
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => client.GetAsync("/api/me")));
+        Assert.All(responses, r => Assert.Equal(System.Net.HttpStatusCode.OK, r.StatusCode));
+        Assert.Equal(1, app.Db(db => db.Operators.Count()));
+    }
 }

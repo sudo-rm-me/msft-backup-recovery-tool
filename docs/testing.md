@@ -25,6 +25,20 @@ Each test builds its own app with a temporary SQLite database and local storage.
 The fakes model the behavior the code depends on (paging, delta tokens, throttling, long-running operations), not every
 detail of the real services, so a check against a real tenant is still needed before relying on a workload.
 
+## Web console tests
+
+```powershell
+cd src/web
+npm test                             # Vitest: helpers and components (jsdom), a few seconds
+npx playwright install chromium      # once
+npm run test:e2e                     # Playwright: the real API in demo mode, in Chromium
+```
+
+The browser tests (`src/web/e2e`) build the console and start the API on port 5199 in Development with demo mode and a fresh
+temporary data folder, so they don't touch your own data or a dev server on 5180. They open every page, run a config
+backup, build a restore plan and save retention settings, and fail on any uncaught error, console error or HTTP 5xx.
+CI runs both; on a failure the Playwright report and traces are attached to the run.
+
 ## Live smoke tests (test tenant)
 
 `tests/Mbr.LiveTests` runs the real app (temporary database and local storage) against a **test tenant**. It isn't in
