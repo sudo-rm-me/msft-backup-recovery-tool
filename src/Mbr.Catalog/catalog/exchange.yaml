@@ -164,3 +164,38 @@
   idProperty: Guid
   nameProperty: Name
   matchKeys: [Name]
+
+- type: exchange.retentionPolicyTag
+  workload: exchange
+  displayName: Retention tags (MRM)
+  api: exo
+  listPath: RetentionPolicyTag
+  idProperty: Guid
+  nameProperty: Name
+  matchKeys: [Name]
+  skip: [{ property: SystemTag, value: "true" }]
+  strip: [RetentionId, LegacyManagedFolder]
+  restore:
+    createOnly: [Type]
+
+- type: exchange.retentionPolicy
+  workload: exchange
+  displayName: Retention policies (MRM)
+  api: exo
+  listPath: RetentionPolicy
+  idProperty: Guid
+  nameProperty: Name
+  matchKeys: [Name]
+  dependsOn: [exchange.retentionPolicyTag]
+  skip: [{ property: IsDefaultArbitrationMailbox, value: "true" }]
+  strip: [RetentionId]
+  notes: Mailboxes keep their retention policy assignment; a recreated policy with the same name is picked up again.
+
+- type: exchange.organizationRelationship
+  workload: exchange
+  displayName: Organization relationships (free/busy sharing)
+  api: exo
+  listPath: OrganizationRelationship
+  idProperty: Guid
+  nameProperty: Name
+  matchKeys: [Name]

@@ -140,6 +140,37 @@ public class WorkloadTests
     }
 
     [Fact]
+    public async Task Mrm_retention_and_auto_labeling_are_backed_up_without_system_objects_and_recreated_in_order()
+    {
+        var w = await SetUpAsync();
+        using var app = w.App;
+        var ps = app.PowerShell;
+        Assert.Equal(["Archive after 2 years", "Deleted Items 30 days"], (await ItemsAsync(w, "exchange.retentionPolicyTag")).Select(i => i!["displayName"]!.GetValue<string>()).Order());
+        Assert.Equal("Contoso MRM", Assert.Single(await ItemsAsync(w, "exchange.retentionPolicy"))!["displayName"]!.GetValue<string>());
+        Assert.Single(await ItemsAsync(w, "exchange.organizationRelationship"));
+        Assert.Single(await ItemsAsync(w, "purview.retentionEventType"));
+
+        ps.Objects("exo", "RetentionPolicy").RemoveAll(p => p["Name"]!.GetValue<string>() == "Contoso MRM");
+        ps.Objects("exo", "RetentionPolicyTag").RemoveAll(t => t["Name"]!.GetValue<string>() == "Deleted Items 30 days");
+        ps.Objects("ipps", "AutoSensitivityLabelRule").Clear();
+        ps.Objects("ipps", "AutoSensitivityLabelPolicy").Clear();
+
+        await PlanAndApplyAsync(w, new { workloads = new[] { "exchange", "purview" } }, acts =>
+        {
+            Assert.All(acts, a => Assert.Equal("Create", a["kind"]!.GetValue<string>()));
+            Assert.Equal(["exchange.retentionPolicy", "exchange.retentionPolicyTag", "purview.autoSensitivityLabelPolicy", "purview.autoSensitivityLabelRule"],
+                acts.Select(a => a["type"]!.GetValue<string>()).Order().ToList());
+        });
+
+        var policy = ps.Find("exo", "RetentionPolicy", "Contoso MRM")!;
+        Assert.Equal(["Deleted Items 30 days", "Archive after 2 years"], policy["RetentionPolicyTagLinks"]!.AsArray().Select(x => x!.GetValue<string>()));
+        Assert.Equal("Label card numbers in mail", Assert.Single(ps.Objects("ipps", "AutoSensitivityLabelRule"))["ParentPolicyName"]!.GetValue<string>());
+        var log = ps.Log.ToList();
+        Assert.True(log.IndexOf("exo create RetentionPolicyTag ") < log.IndexOf("exo create RetentionPolicy "));
+        Assert.True(log.IndexOf("ipps create AutoSensitivityLabelPolicy ") < log.IndexOf("ipps create AutoSensitivityLabelRule "));
+    }
+
+    [Fact]
     public async Task Changed_settings_are_reset_with_only_the_changed_parameters()
     {
         var w = await SetUpAsync();
