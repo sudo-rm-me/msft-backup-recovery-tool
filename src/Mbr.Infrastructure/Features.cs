@@ -40,6 +40,7 @@ public static class FeatureRegistration
         services.AddScoped<EntraRecycleBin>();
         services.AddScoped<IJobHandler, EntraUndeleteJob>();
         services.AddScoped<AzureConfig.AzureInventory>();
+        services.AddScoped<AzureConfig.AzureBackupStatus>();
         services.AddScoped<Reports.ProtectionReport>();
         services.AddScoped<Tenants.PartnerCustomers>();
         services.AddScoped<M365Backup.M365BackupStorage>();

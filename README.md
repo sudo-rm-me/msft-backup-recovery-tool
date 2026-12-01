@@ -58,6 +58,7 @@ dotnet run --project src/Mbr.Cli -- data ls -t contoso adele@contoso.com /Docume
 dotnet run --project src/Mbr.Cli -- data restore -t contoso adele@contoso.com /Inbox/Projects --conflict skip
 dotnet run --project src/Mbr.Cli -- azure rgs -t contoso --deleted
 dotnet run --project src/Mbr.Cli -- azure redeploy -t contoso rg-web-prod --apply
+dotnet run --project src/Mbr.Cli -- azure backup -t contoso
 dotnet run --project src/Mbr.Cli -- report --csv protection.csv
 dotnet run --project src/Mbr.Cli -- partner import --all
 dotnet run --project src/Mbr.Cli -- m365backup units -t contoso

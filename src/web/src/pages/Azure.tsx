@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Badge, Button, Checkbox, Input, MessageBar, MessageBarBody, Switch, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Text, Tooltip,
+  Badge, Button, Checkbox, Input, MessageBar, MessageBarBody, Subtitle2, Switch, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Text, Tooltip,
 } from '@fluentui/react-components'
 import { ArrowUndo24Regular, Search20Regular } from '@fluentui/react-icons'
 import { api, fmtDate } from '../api'
@@ -13,6 +13,79 @@ interface ResourceGroup {
   resourceCount: number; resourceTypes: string[]; status: 'present' | 'deleted' | 'unknown'
 }
 interface Inventory { snapshotId?: string; snapshotAt?: string; resourceGroups: ResourceGroup[]; liveError?: string }
+
+interface ProtectedItem {
+  id: string; name: string; workloadType: string; vault: string; policy?: string; protectionState?: string
+  lastBackupStatus?: string; lastBackupTime?: string; needsAttention: boolean; reason?: string
+}
+interface UnprotectedVm { id: string; name: string; subscriptionId: string; resourceGroup: string; location?: string }
+interface BackupStatus { checkedAt: string; items: ProtectedItem[]; unprotectedVms: UnprotectedVm[]; error?: string }
+
+/** What Azure Backup protects: the data inside resources (disks, databases, file shares), which MBR's templates don't hold. */
+function AzureBackupPanel({ tenantId }: { tenantId: string }) {
+  const q = useQuery({
+    queryKey: ['azureBackup', tenantId],
+    queryFn: () => api<BackupStatus>(`/api/tenants/${tenantId}/azure/backup`),
+  })
+  const d = q.data
+  const attention = d?.items.filter(i => i.needsAttention).length ?? 0
+  return (
+    <Panel>
+      <Subtitle2>Azure Backup</Subtitle2>
+      <Text size={200} block style={{ marginBottom: 8 }}>
+        Data inside resources (VM disks, databases, file shares) is protected by Azure Backup, not by these templates. Checked live with Azure Resource Graph.
+      </Text>
+      {q.error && <ErrorBar error={q.error} />}
+      {q.isLoading ? <Loading /> : d?.error ? (
+        <MessageBar intent="warning"><MessageBarBody>Couldn't read Azure Backup: {d.error}</MessageBarBody></MessageBar>
+      ) : d && (
+        <>
+          <Text size={200}>
+            {d.items.length} protected item(s){attention ? `, ${attention} need attention` : ''} · {d.unprotectedVms.length} VM(s) without a backup
+          </Text>
+          {d.items.length > 0 && (
+            <Table size="small" style={{ marginTop: 8 }} aria-label="Protected items">
+              <TableHeader><TableRow>
+                <TableHeaderCell>Item</TableHeaderCell><TableHeaderCell>Type</TableHeaderCell><TableHeaderCell>Vault</TableHeaderCell>
+                <TableHeaderCell>Last backup</TableHeaderCell><TableHeaderCell>Status</TableHeaderCell>
+              </TableRow></TableHeader>
+              <TableBody>
+                {d.items.map(i => (
+                  <TableRow key={i.id}>
+                    <TableCell><Tooltip relationship="description" content={i.id}><span>{i.name}</span></Tooltip></TableCell>
+                    <TableCell>{i.workloadType}</TableCell>
+                    <TableCell>{i.vault}{i.policy && <Text size={200}> · {i.policy}</Text>}</TableCell>
+                    <TableCell>{fmtDate(i.lastBackupTime)}</TableCell>
+                    <TableCell>
+                      {i.needsAttention ? <Badge appearance="filled" color="danger">{i.reason}</Badge>
+                        : i.protectionState && i.protectionState !== 'Protected' ? <Badge appearance="tint" color="informative">{i.protectionState}</Badge>
+                          : <Badge appearance="tint" color="success">OK</Badge>}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          {d.unprotectedVms.length > 0 && (
+            <Table size="small" style={{ marginTop: 12 }} aria-label="VMs without a backup">
+              <TableHeader><TableRow>
+                <TableHeaderCell>VM without a backup</TableHeaderCell><TableHeaderCell>Resource group</TableHeaderCell><TableHeaderCell>Location</TableHeaderCell>
+              </TableRow></TableHeader>
+              <TableBody>
+                {d.unprotectedVms.map(v => (
+                  <TableRow key={v.id}>
+                    <TableCell><Tooltip relationship="description" content={v.id}><span>{v.name}</span></Tooltip></TableCell>
+                    <TableCell>{v.resourceGroup}</TableCell><TableCell>{v.location}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </>
+      )}
+    </Panel>
+  )
+}
 
 const statusBadge = {
   present: <Badge appearance="tint" color="success">Exists</Badge>,
@@ -120,6 +193,7 @@ export function AzurePage() {
           </>
         )}
       </Panel>
+      <AzureBackupPanel tenantId={tenantId} />
     </>
   )
 }
