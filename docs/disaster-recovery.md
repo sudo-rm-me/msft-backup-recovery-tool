@@ -117,7 +117,13 @@ tenant's backups. The old tenant stays in MBR as the source; nothing is written 
 
 ## 5. Test it
 
-Twice a year, in a separate subscription or resource group:
+**Every month, automatically:** schedule a restore drill per tenant (Schedules → New, job type `drill.restore`, or
+`mbr schedule add -t contoso --name drill --job-type drill.restore --cron monthly`). It writes nothing to the tenant: it reads the
+latest config snapshot (manifest and every item) and a random sample of files and mail (`dataSample`, default 25) from storage,
+and checks each object exists, decrypts with the tenant key and matches its SHA-256. A drill that finds problems ends as
+*finished with errors*, which sends the usual alert, and the protection report shows each tenant's last drill.
+
+**Twice a year, by hand,** in a separate subscription or resource group:
 1. restore the master key backup into a new vault;
 2. restore PostgreSQL to a point in time;
 3. run the app against both, open a snapshot and restore one item into a test tenant.
