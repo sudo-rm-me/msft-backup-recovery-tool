@@ -1,23 +1,42 @@
-# Live smoke tests against a TEST tenant (never production). Run by hand: Actions → Live smoke tests → Run workflow.
-# Needs the repository secrets listed in docs/testing.md.
+# Live smoke tests against a TEST tenant (never production). Runs every Monday, catching changes Microsoft makes to its APIs
+# before a real backup or restore does, and by hand: Actions → Live smoke tests → Run workflow.
+# Needs the live-tests environment secrets listed in docs/testing.md; without them the scheduled run is skipped.
 name: Live smoke tests
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays 05:17 UTC
 
 permissions:
   contents: read
+
+concurrency:
+  group: live-tests # one run at a time against the test tenant
+  cancel-in-progress: false
 
 jobs:
   live:
     runs-on: ubuntu-latest
     environment: live-tests
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
     steps:
+      - name: Check that the test tenant is configured
+        id: check
+        env:
+          TENANT: ${{ secrets.MBR_LIVE_TENANT }}
+        run: |
+          if [ -n "$TENANT" ]; then echo "configured=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::No live-tests secrets: skipping (see docs/testing.md)."; fi
       - uses: actions/checkout@v7
+        if: steps.check.outputs.configured == 'true'
       - uses: actions/setup-dotnet@v6
+        if: steps.check.outputs.configured == 'true'
         with:
           global-json-file: global.json
       - name: Write the app certificates
+        if: steps.check.outputs.configured == 'true'
         env:
           BACKUP_PFX: ${{ secrets.MBR_LIVE_BACKUP_PFX_BASE64 }}
           RESTORE_PFX: ${{ secrets.MBR_LIVE_RESTORE_PFX_BASE64 }}
@@ -26,6 +45,7 @@ jobs:
           echo "$BACKUP_PFX" | base64 -d > "$RUNNER_TEMP/backup.pfx"
           echo "$RESTORE_PFX" | base64 -d > "$RUNNER_TEMP/restore.pfx"
       - name: Run the live tests
+        if: steps.check.outputs.configured == 'true'
         env:
           MBR_LIVE_TENANT: ${{ secrets.MBR_LIVE_TENANT }}
           Mbr__Apps__Backup__ClientId: ${{ secrets.MBR_LIVE_BACKUP_CLIENT_ID }}
@@ -38,3 +58,22 @@ jobs:
       - name: Remove the certificates
         if: always()
         run: rm -f "$RUNNER_TEMP/backup.pfx" "$RUNNER_TEMP/restore.pfx"
+
+  # A failed scheduled run opens an issue (or comments on the open one), since only the workflow's author gets the email.
+  report:
+    needs: live
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Live smoke tests are failing"
+          existing=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
+          body="The scheduled live smoke tests failed: $RUN_URL. Microsoft may have changed an API, or the test tenant's apps or certificates need attention (docs/testing.md)."
+          if [ -n "$existing" ]; then gh issue comment "$existing" --body "$body"
+          else gh issue create --title "$title" --body "$body"; fi
